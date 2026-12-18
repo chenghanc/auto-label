@@ -23,18 +23,34 @@ visualize_yolo_labels.py --from-labels output
       review/previews/                第二次檢查
 ```
 
-## 安裝
+## 取得專案並建立 Python 3.12 環境
 
-以下指令使用 Python 3.12，從專案根目錄執行。安裝 [自動標註所需套件](requirements_auto_label.txt) 即可使用兩支程式。
+以下指令適用於已安裝 Git 和 [uv](https://docs.astral.sh/uv/) 的 macOS 或 Linux。
+
+```bash
+git clone https://github.com/chenghanc/auto-label.git
+cd auto-label
+uv python install 3.12
+uv venv --python 3.12 --seed venv
+source venv/bin/activate
+```
+
+下次開啟終端機時，在專案根目錄執行 `source venv/bin/activate` 即可。
+
+## 安裝套件
+
+依用途選擇一組指令。安裝 [自動標註所需套件](requirements_auto_label.txt) 即可使用兩支程式。
 
 ```bash
 python -m pip install -r requirements_auto_label.txt
+python -m pip check
 ```
 
 若只用 `visualize_yolo_labels.py` 檢查既有標註，僅需安裝 [NumPy 和 OpenCV](requirements_visualize_yolo_labels.txt)，無需模型權重或 Ultralytics。
 
 ```bash
 python -m pip install -r requirements_visualize_yolo_labels.txt
+python -m pip check
 ```
 
 ## 用 auto_label.py 自動標註
