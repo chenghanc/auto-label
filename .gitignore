@@ -1,0 +1,29 @@
+# Python and local settings
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.venv/
+venv/
+.env
+.env.*
+.DS_Store
+
+# Keep only the input directory placeholder.
+/data/*
+!/data/images/
+/data/images/*
+!/data/images/.gitkeep
+
+# Model weights, labels and generated previews
+*.pt
+*.pth
+*.onnx
+*.txt
+!/requirements_auto_label.txt
+!/requirements_visualize_yolo_labels.txt
+/auto_labels/
+/output*/
+/review*/
+/runs/
+/test_results/
+previews/
