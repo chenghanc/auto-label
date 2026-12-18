@@ -2,6 +2,8 @@
 
 用自訂 YOLO 模型 `best.pt` 自動產生偵測框。需要分割時，MobileSAM 會依偵測框產生多邊形。兩種標註皆沿用 `best.pt` 的類別 ID。
 
+如需篩選類別、自訂預覽、分批分割或從 Python 呼叫，請參閱[進階使用說明](ADVANCED.md)。
+
 ```text
 原始圖片 data/images/
    │
