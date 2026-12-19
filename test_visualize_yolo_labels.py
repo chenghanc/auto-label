@@ -110,6 +110,56 @@ class VisualizeLabelsTest(unittest.TestCase):
             visualize_labels(image, self.out, seg_labels=label, overwrite=True)
         self.assertEqual(preview.read_bytes(), before)
 
+    @unittest.skipUnless(cv2 is not None, "預覽繪圖測試需要 OpenCV 和 NumPy")
+    def test_preview_letterbox_alignment(self):
+        image = self.images / "a.png"
+        (self.det / "a.txt").write_text("0 0.5 0.5 0.5 0.5\n")
+        (self.seg / "a.txt").write_text("0 0.25 0.25 0.75 0.25 0.75 0.75\n")
+        # 橫圖上下補邊、直圖左右補邊。兩種標註的上緣應與白色矩形對齊。
+        for h, w, size, shape, x, y in ((160, 320, 160, (160, 160), 0, 40),
+                                       (320, 160, (192, 160), (160, 192), 56, 0)):
+            with self.subTest(size=size):
+                original = np.zeros((h, w, 3), np.uint8)
+                original[h // 4 : 3 * h // 4, w // 4 : 3 * w // 4] = 255
+                image.write_bytes(cv2.imencode(".png", original)[1].tobytes())
+                inputs = {p: p.read_bytes() for p in (image, self.det / "a.txt", self.seg / "a.txt")}
+                visualize_labels(self.images, self.out, from_labels=self.labels, preview_size=size,
+                                 preview_labels="none", fill_alpha=0, overwrite=True)
+                for kind in ("detection", "segmentation"):
+                    preview = cv2.imread(str(self.out / "previews" / kind / "a.png"))
+                    self.assertEqual(preview.shape[:2], shape)
+                    self.assertTrue((preview[0, 0] == 114).all())
+                    content = preview[y : y + h // 2, x : x + w // 2]
+                    cy, cx = h // 4, w // 4
+                    self.assertTrue((content[0, 0] == 0).all())
+                    self.assertTrue((content[cy, cx - 10] == 255).all())
+                    colored = content.max(axis=2) != content.min(axis=2)
+                    self.assertTrue(colored[cy // 2, cx])
+                    self.assertEqual(colored[cy, cx // 2], kind == "detection")
+                    self.assertEqual(colored[cy, cx], kind == "segmentation")
+                self.assertEqual({p: p.read_bytes() for p in inputs}, inputs)
+
+    @unittest.skipUnless(cv2 is not None, "預覽繪圖測試需要 OpenCV 和 NumPy")
+    def test_cli_preview_without_padding(self):
+        original = np.full((160, 80, 3), 45, np.uint8)
+        (self.images / "a.png").write_bytes(cv2.imencode(".png", original)[1].tobytes())
+        (self.det / "a.txt").write_text("")
+        argv = ["visualize_yolo_labels.py", "--data", str(self.images), "--det-labels", str(self.det),
+                "--preview-size", "320x192", "--preview-no-pad", "--output-dir", str(self.out)]
+        with patch.object(sys, "argv", argv), redirect_stdout(StringIO()):
+            main()
+        preview = cv2.imread(str(self.out / "previews/detection/a.png"))
+        self.assertEqual(preview.shape, (192, 96, 3))
+        self.assertTrue((preview == 45).all())
+
+    def test_dry_run_rejects_invalid_preview_size(self):
+        (self.images / "a.jpg").write_bytes(b"mock")
+        (self.det / "a.txt").write_text("")
+        for size in (0, -1, (640, 0), (320, 240, 3)):
+            with self.subTest(size=size), self.assertRaises(ValueError):
+                visualize_labels(self.images, self.out, det_labels=self.det, preview_size=size, dry_run=True)
+        self.assertFalse(self.out.exists())
+
     def test_dry_run_checks_labels(self):
         (self.images / "a.jpg").write_bytes(b"mock")
         label = self.det / "a.txt"

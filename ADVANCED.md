@@ -1,6 +1,6 @@
 # auto-label 進階使用說明
 
-[專案首頁與安裝](README.md) · [自動標註](#自動標註) · [重畫標註](#重畫標註) · [輸出格式](#輸出格式) · [Python API](#python-api) · [參數說明](#參數說明) · [離線測試](#離線測試)
+[專案首頁與安裝](README.md) · [自動標註](#自動標註) · [重畫標註](#重畫標註) · [調整預覽尺寸](#調整預覽尺寸) · [輸出格式](#輸出格式) · [Python API](#python-api) · [參數說明](#參數說明) · [離線測試](#離線測試)
 
 兩支程式可獨立執行。從原圖開始時，先用 [auto_label.py](auto_label.py) 產生標註。已有 YOLO TXT 時，可直接用 [visualize_yolo_labels.py](visualize_yolo_labels.py) 重畫，無需推論。
 
@@ -192,6 +192,36 @@ python auto_label.py --data data/images \
   --from-labels output --mode detection --output-dir redraw
 ```
 
+## 調整預覽尺寸
+
+兩支程式預設都輸出原尺寸 PNG。`--preview-size` 讓原圖等比縮放，再依縮放後的寬高繪製偵測框、多邊形與文字。預設會置中補灰邊（letterbox），不拉伸或裁切。若原圖較小，也會等比放大。
+
+以 1920×1080 的原圖為例，尺寸均以寬×高表示。
+
+| 預覽選項 | 圖片內容 | 輸出 PNG |
+| --- | --- | --- |
+| 省略 | 1920×1080 | 1920×1080 |
+| `--preview-size 640` | 640×360 | 640×640，上下各補 140 像素 |
+| `--preview-size 640 --preview-no-pad` | 640×360 | 640×360 |
+| `--preview-size 960x540` | 960×540 | 960×540 |
+
+**自動標註時**，保留原本的推論設定，搭配 `--visualize` 指定預覽尺寸。下例以 `--imgsz 960` 推論，另存兩組 640×640 的預覽。
+
+```bash
+python auto_label.py --data data/images --det-model best.pt --imgsz 960 \
+  --sam-model mobile_sam.pt --mode both --visualize --preview-size 640 \
+  --output-dir output_640
+```
+
+**已有 TXT 時**，可直接重畫，無需載入模型。下例將較長的一邊縮放至 640 像素，不補邊。
+
+```bash
+python visualize_yolo_labels.py --data data/images --from-labels output \
+  --preview-size 640 --preview-no-pad --output-dir review_640
+```
+
+兩個預覽選項只影響 PNG。YOLO TXT 仍依原圖寬高正規化，座標不含灰邊。訓練時請將 TXT 與原圖配對。若調整 `--imgsz`，模型的偵測結果可能不同。
+
 ## 輸出格式
 
 以 `data/images/example.jpg` 搭配 `--mode both --visualize --output-dir output` 為例，每張圖會產生兩份標註和兩張預覽，所有圖片共用一份類別表。
@@ -245,6 +275,8 @@ fish
 ## Python API
 
 兩個函式都回傳 `LabelStats`，可讀取圖片數、偵測框數與多邊形數。
+
+`auto_label()` 和 `visualize_labels()` 都接受 `preview_size=640` 或 `preview_size=(960, 540)`（寬、高）。預設 `preview_size=None` 保留原尺寸。指定尺寸後可加上 `preview_pad=False` 取消補邊。推論時請搭配 `visualize=True` 或指定預覽類型。
 
 ### 自動標註並儲存兩種預覽
 
@@ -305,7 +337,9 @@ print(stats.images, stats.boxes, stats.polygons)
 | `--overwrite` | 關閉 | 允許覆寫本次輸出的同名檔案。推論時可能覆寫人工修訂過的 TXT，建議另選輸出目錄 |
 | `--dry-run` | 關閉 | 檢查路徑與輸出衝突，重畫時也檢查 TXT 內容。不解碼圖片、不載入權重、不寫檔 |
 | `--verbose` | 關閉 | 逐張顯示進度 |
-| `--line-width` | 自動 | 框線與輪廓線寬，單位為像素，須為正整數 |
+| `--preview-size` | 原圖尺寸 | 預覽邊長或寬高，例如 `640`、`960x540`。須為正整數，預設等比縮放並置中補灰邊 |
+| `--preview-no-pad` | 關閉 | 搭配 `--preview-size` 使用，只做等比縮放，輸出尺寸不超過指定寬高 |
+| `--line-width` | 自動 | 框線與輪廓線寬，以預覽圖像素為單位，須為正整數 |
 | `--fill-alpha` | `0.2` | 多邊形填色不透明度，範圍 0～1。設為 `0` 只畫輪廓 |
 | `--preview-labels` | `name` | `name` 顯示 ID 與類別名稱。若缺少名稱、名稱含非 ASCII 字元或物件太窄，則只顯示 ID。`id` 固定顯示 ID，`none` 隱藏文字 |
 

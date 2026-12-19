@@ -86,6 +86,8 @@ python auto_label.py --data data/images --det-model best.pt --imgsz 960 \
   --sam-model mobile_sam.pt --mode both --visualize --output-dir output
 ```
 
+預覽預設保留原圖大小。加上 `--preview-size 640` 可等比縮放並置中補灰邊至 640×640，偵測框和多邊形會一起縮放。此選項只影響 PNG，原圖和 YOLO TXT 維持不變。`--imgsz` 控制模型推論尺寸，改動它可能改變標註結果。
+
 ## 第一次檢查與人工修正
 
 以 `both` 模式為例，開啟 `output/previews/` 查看兩組預覽圖，再依原圖檔名修正對應的 TXT。**偵測框與多邊形不會自動同步**，請分別檢查。座標與框的寬高皆依原圖尺寸正規化至 0～1。
@@ -103,6 +105,8 @@ python visualize_yolo_labels.py --data data/images \
 ```
 
 `--from-labels` 指向標註根目錄。程式會自動讀取 `classes.txt` 和修正後的標註，將預覽圖另存至 `review/previews/`，不重新推論，也不修改原圖或 TXT。
+
+已有 TXT 時，也可在上面的指令加上 `--preview-size 640`。若不需要灰邊，再加上 `--preview-no-pad`。更多範例請見[調整預覽尺寸](ADVANCED.md#調整預覽尺寸)。
 
 若只產生一種標註，將上方的 `--from-labels output` 換成 `--from-labels output_detection --mode detection` 或 `--from-labels output_segmentation --mode segmentation`。
 

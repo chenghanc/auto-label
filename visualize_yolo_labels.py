@@ -151,8 +151,43 @@ def read_label_rows(label, kind):
     return rows
 
 
-def save_preview(original, names, rows, destination, kind, line_width, fill_alpha, preview_labels):
-    """將已解析的 YOLO 座標畫在獨立原圖副本上。"""
+def normalize_preview_size(size, pad):
+    """將 CLI 的邊長、寬x高或 Python 的 (寬, 高) 轉成目標尺寸。"""
+    if not isinstance(pad, bool):
+        raise ValueError("preview_pad 須為布林值")
+    if size is None:
+        if not pad:
+            raise ValueError("--preview-no-pad 須搭配 --preview-size")
+        return None
+    if isinstance(size, str):
+        parts = size.lower().split("x")
+        if len(parts) not in (1, 2) or not all(p.isdecimal() for p in parts):
+            raise ValueError("--preview-size 須為正整數或寬x高，例如 640 或 960x540")
+        size = (int(parts[0]), int(parts[-1]))
+    elif isinstance(size, int):
+        size = (size, size)
+    if not isinstance(size, tuple) or len(size) != 2 or any(type(n) is not int or n < 1 for n in size):
+        raise ValueError("preview_size 須為正整數或兩個正整數 (寬, 高)")
+    return size
+
+
+def resize_preview(original, size):
+    """兩組預覽共用等比縮放後的底圖，保留原圖給模型。"""
+    if size is None:
+        return original
+    import cv2
+
+    height, width = original.shape[:2]
+    scale = min(size[0] / width, size[1] / height)
+    resized = (max(1, round(width * scale)), max(1, round(height * scale)))
+    if resized == (width, height):
+        return original
+    return cv2.resize(original, resized, interpolation=cv2.INTER_LINEAR)
+
+
+def save_preview(original, names, rows, destination, kind, line_width, fill_alpha, preview_labels,
+                 canvas_size=None):
+    """以底圖實際寬高換算正規化座標，畫完再置中補邊。"""
     import cv2
     import numpy as np
 
@@ -188,6 +223,13 @@ def save_preview(original, names, rows, destination, kind, line_width, fill_alph
             if preview_labels == "name" and name and name.isascii() and name != text:
                 text += f" {name}"
             draw_tag(image, points, text, color, occupied)
+
+    if canvas_size is not None:
+        dw, dh = canvas_size[0] - width, canvas_size[1] - height
+        if dw or dh:
+            left, top = dw // 2, dh // 2
+            image = cv2.copyMakeBorder(image, top, dh - top, left, dw - left,
+                                       cv2.BORDER_CONSTANT, value=(114, 114, 114))
 
     destination.parent.mkdir(parents=True, exist_ok=True)
     ok, encoded = cv2.imencode(".png", image)
@@ -239,6 +281,8 @@ def visualize_labels(
     line_width: int | None = None,
     fill_alpha: float = 0.2,
     preview_labels: str = "name",
+    preview_size: int | tuple[int, int] | str | None = None,
+    preview_pad: bool = True,
     recursive: bool = False,
     limit: int | None = None,
     overwrite: bool = False,
@@ -247,6 +291,8 @@ def visualize_labels(
 ) -> LabelStats:
     """只從既有 TXT 繪製 PNG。from_labels 為自動輸出根目錄，也可分別傳檔案或目錄。"""
     validate_preview_options(line_width, fill_alpha, preview_labels, limit, classes)
+    preview_size = normalize_preview_size(preview_size, preview_pad)
+    canvas_size = preview_size if preview_pad else None
     root = Path(from_labels).expanduser().resolve() if from_labels is not None else None
     sources = label_sources(mode, root, det_labels, seg_labels)
     output = Path(output_dir).expanduser().resolve()
@@ -285,6 +331,7 @@ def visualize_labels(
                 original = cv2.imdecode(np.fromfile(str(image), dtype=np.uint8), cv2.IMREAD_COLOR)
                 if original is None:
                     raise ValueError(f"無法讀取圖片：{image}")
+                preview = resize_preview(original, preview_size)
             for kind, source in sources.items():
                 label = source / relative if source.is_dir() else source
                 rows = read_label_rows(label, kind)
@@ -296,7 +343,8 @@ def visualize_labels(
                     stats.polygons += len(rows)
                 if not dry_run:
                     target = stage / "previews" / kind / relative.with_suffix(".png")
-                    save_preview(original, names, rows, target, kind, line_width, fill_alpha, preview_labels)
+                    save_preview(preview, names, rows, target, kind, line_width, fill_alpha,
+                                 preview_labels, canvas_size)
         if not dry_run:
             publish_outputs(stage, output, folders, jobs, overwrite)
     return stats
@@ -308,7 +356,11 @@ def add_common_arguments(parser):
     parser.add_argument("--output-dir", type=Path, default=Path("auto_labels"), help="輸出根目錄")
     parser.add_argument("--mode", choices=MODES, default="both", help="偵測框 labels/、多邊形 labels-segment/ 或兩者")
     parser.add_argument("--classes", type=int, nargs="+", metavar="ID", help="只保留指定的類別 ID，空格分隔")
-    parser.add_argument("--line-width", type=int, help="預覽線寬（像素），省略時依原圖尺寸調整")
+    parser.add_argument("--preview-size", metavar="N|WxH",
+                        help="預覽等比縮放並置中補灰邊，例如 640 或 960x540。省略時保留原尺寸")
+    parser.add_argument("--preview-no-pad", action="store_true",
+                        help="搭配 --preview-size 等比縮放，不補邊")
+    parser.add_argument("--line-width", type=int, help="預覽線寬（像素），省略時依預覽內容尺寸調整")
     parser.add_argument("--fill-alpha", type=float, default=0.2, help="多邊形填色不透明度 0–1，0 只畫輪廓")
     parser.add_argument("--preview-labels", choices=PREVIEW_LABELS, default="name",
                         help="顯示類別 ID 與名稱、只顯示 ID 或不顯示文字")
@@ -334,6 +386,7 @@ def run_visualization(args):
         det_labels=args.det_labels, seg_labels=args.seg_labels, mode=args.mode,
         class_names=args.class_names, classes=args.classes, line_width=args.line_width,
         fill_alpha=args.fill_alpha, preview_labels=args.preview_labels,
+        preview_size=args.preview_size, preview_pad=not args.preview_no_pad,
         recursive=args.recursive, limit=args.limit, overwrite=args.overwrite,
         dry_run=args.dry_run, verbose=args.verbose,
     )

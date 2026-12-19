@@ -137,6 +137,12 @@ class AutoLabelTest(unittest.TestCase):
 
     def test_preview_preflight(self):
         (self.images / "a.jpg").write_bytes(b"mock")
+        for size in ("640x", "0x360", "-1", True, (640, 1.5)):
+            with self.subTest(size=size), self.assertRaises(ValueError):
+                auto_label(self.images, self.output, visualize=True, preview_size=size, dry_run=True)
+        with self.assertRaises(ValueError):
+            auto_label(self.images, self.output, visualize=True, preview_pad=False)
+        self.assertFalse(self.output.exists())
         existing = self.previews / "segmentation/a.png"
         existing.parent.mkdir(parents=True)
         existing.write_bytes(b"manual")
@@ -203,6 +209,33 @@ class AutoLabelTest(unittest.TestCase):
                 out = self.output / choice
                 auto_label(self.images, out, mode=mode, visualize=choice, boxes_per_pass=1)
                 self.assertEqual(list(out.rglob("*.png")), [out / "previews" / kind / "a.png"])
+
+    @unittest.skipUnless(cv2 is not None, "預覽繪圖測試需要 OpenCV 和 NumPy")
+    def test_preview_size_does_not_change_inference_or_labels(self):
+        self.orig_img = np.full((100, 200, 3), 50, dtype=np.uint8)
+        (self.images / "a.png").write_bytes(cv2.imencode(".png", self.orig_img)[1].tobytes())
+        self.sam.predict.return_value = self.mask(0)
+        baseline = self.output / "baseline"
+        auto_label(self.images, baseline, imgsz=960, visualize=True, boxes_per_pass=1)
+        argv = ["auto_label.py", "--data", str(self.images), "--output-dir", str(self.output),
+                "--imgsz", "960", "--visualize", "--preview-size", "120", "--boxes-per-pass", "1"]
+        with patch.object(sys, "argv", argv), redirect_stdout(StringIO()):
+            main()
+        self.assertEqual(self.yolo.predict.call_count, 2)
+        self.assertEqual(self.yolo.predict.call_args.kwargs["imgsz"], 960)
+        self.assertIs(self.sam.predict.call_args.args[0], self.orig_img)
+        for relative in ("classes.txt", "labels/a.txt", "labels-segment/a.txt"):
+            self.assertEqual((baseline / relative).read_bytes(), (self.output / relative).read_bytes())
+
+        redraw = self.output / "redraw"
+        visualize_labels(self.images, redraw, from_labels=self.output, preview_size=120, preview_pad=False)
+        for kind in ("detection", "segmentation"):
+            png = Path("previews") / kind / "a.png"
+            self.assertEqual(cv2.imread(str(baseline / png)).shape, self.orig_img.shape)
+            padded = cv2.imread(str(self.output / png))
+            self.assertEqual(padded.shape, (120, 120, 3))
+            self.assertTrue((padded[:30] == 114).all() and (padded[-30:] == 114).all())
+            np.testing.assert_array_equal(padded[30:90], cv2.imread(str(redraw / png)))
 
     def test_all_modes_export_full_class_list_without_detections(self):
         # val 目錄的模擬推論不會偵測到物件，類別表仍須保留未選取的 ID。
